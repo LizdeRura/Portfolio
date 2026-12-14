@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: core-banking-postgres
+    environment:
+      POSTGRES_USER: bank_user
+      POSTGRES_PASSWORD: bank_dev_password
+      POSTGRES_DB: core_ledger
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bank_user -d core_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: core-banking-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://bank_user:bank_dev_password@postgres:5432/core_ledger
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-prod-32bytes}
+      JWT_ALGORITHM: HS256
+      JWT_EXPIRE_MINUTES: 60
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-ZmFrZS1kZXYta2V5LTMyLWJ5dGVzLWZvci1sb2NhbC0=}
+      DEFAULT_CURRENCY: IDR
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  pg_data:
